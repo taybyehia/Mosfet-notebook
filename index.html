@@ -1,275 +1,89 @@
-
-
 <!DOCTYPE html>
-
 <html lang="en">
-
 <head>
-
 <meta charset="UTF-8">
-
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Science Notebook</title>
-
 <style>
-
-* { box-sizing: border-box; }
-
-html, body {
-
-  margin: 0;
-
-  height: 100%;
-
-  overflow: hidden;
-
-  overscroll-behavior: none;
-
-  font-family: Arial, sans-serif;
-
-  background: #f8fafc;
-
-}
-
-body {
-
-  display: flex;
-
-  flex-direction: column;
-
-}
-
-header {
-
-  padding: 15px;
-
-  background: #172335;
-
-  color: white;
-
-}
-
-.toolbar {
-
-  display: flex;
-
-  flex-wrap: wrap;
-
-  gap: 10px;
-
-  padding: 12px;
-
-  background: #e9edf3;
-
-}
-
-button {
-
-  padding: 10px 15px;
-
-  border: 1px solid #ccd2da;
-
-  border-radius: 8px;
-
-  background: white;
-
-  font-size: 15px;
-
-}
-
-canvas {
-
-  display: block;
-
-  width: 100%;
-
-  flex: 1;
-
-  min-height: 0;
-
-  touch-action: none;
-
-  user-select: none;
-
-  -webkit-user-select: none;
-
-  background-color: white;
-
-  background-image:
-
-    linear-gradient(#e8edf2 1px, transparent 1px),
-
-    linear-gradient(90deg, #e8edf2 1px, transparent 1px);
-
-  background-size: 24px 24px;
-
-}
-
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none;font-family:Arial,sans-serif;background:#f8fafc}
+body{display:flex;flex-direction:column;height:100%;height:100dvh}
+header{flex:none;padding:15px;padding-top:max(15px,env(safe-area-inset-top));background:#172335;color:white}
+.toolbar{flex:none;display:flex;flex-wrap:wrap;gap:8px;padding:10px;background:#e9edf3}
+button{padding:10px 15px;border:1px solid #ccd2da;border-radius:8px;background:white;font-size:15px;touch-action:manipulation}
+button[aria-pressed="true"]{outline:2px solid #2563eb;background:#e0edff}
+button:disabled{opacity:.45}
+.paper-wrap{position:relative;flex:1 1 0;min-height:0;overflow:hidden;background-color:white;background-image:linear-gradient(#e8edf2 1px,transparent 1px),linear-gradient(90deg,#e8edf2 1px,transparent 1px);background-size:24px 24px}
+canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 </style>
-
 </head>
-
 <body>
-
-<header>Science Notebook — Pen Test</header>
-
-<div class="toolbar">
-
-  <button onclick="color='#172335'">Black</button>
-
-  <button onclick="color='#2563eb'">Blue</button>
-
-  <button onclick="color='#dc2626'">Red</button>
-
-  <button onclick="undo()">Undo</button>
-
-  <button onclick="clearPage()">Clear</button>
-
+<header>Science Notebook — Pen Test v2</header>
+<div class="toolbar" role="toolbar" aria-label="Drawing tools">
+<button type="button" data-color="#172335" aria-pressed="true">Black</button>
+<button type="button" data-color="#2563eb" aria-pressed="false">Blue</button>
+<button type="button" data-color="#dc2626" aria-pressed="false">Red</button>
+<button type="button" id="eraser" aria-pressed="false">Eraser</button>
+<button type="button" id="undo" disabled>Undo</button>
+<button type="button" id="clear" disabled>Clear</button>
 </div>
-
-<canvas id="paper"></canvas>
-
+<div class="paper-wrap"><canvas id="paper" aria-label="Drawing area"></canvas></div>
 <script>
-
-const canvas = document.getElementById('paper');
-
-const ctx = canvas.getContext('2d');
-
-let color = '#172335';
-
-let strokes = [];
-
-let active = null;
-
-let pointerId = null;
-
-function resize() {
-
-  const r = canvas.getBoundingClientRect();
-
-  const dpr = window.devicePixelRatio || 1;
-
-  canvas.width = Math.round(r.width * dpr);
-
-  canvas.height = Math.round(r.height * dpr);
-
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-  redraw();
-
+(function(){
+'use strict';
+const canvas=document.getElementById('paper'),ctx=canvas.getContext('2d');
+const colors=Array.from(document.querySelectorAll('[data-color]'));
+const eraser=document.getElementById('eraser'),undo=document.getElementById('undo'),clear=document.getElementById('clear');
+let color='#172335',mode='ink',strokes=[],active=null,pointerId=null,box=null,history=[];
+function updateTools(){
+colors.forEach(b=>b.setAttribute('aria-pressed',String(mode==='ink'&&b.dataset.color===color)));
+eraser.setAttribute('aria-pressed',String(mode==='erase'));
+undo.disabled=!history.length;clear.disabled=!strokes.length;
 }
-
-function point(e) {
-
-  const r = canvas.getBoundingClientRect();
-
-  return {
-
-    x: e.clientX - r.left,
-
-    y: e.clientY - r.top,
-
-    p: e.pressure || 0.5
-
-  };
-
+function width(s,p){return s.mode==='erase'?20:1.2+p.p*2.8}
+function style(s){ctx.globalCompositeOperation=s.mode==='erase'?'destination-out':'source-over';ctx.lineCap=ctx.lineJoin='round';ctx.strokeStyle=ctx.fillStyle=s.color}
+function dot(s,p){style(s);ctx.beginPath();ctx.arc(p.x,p.y,width(s,p)/2,0,Math.PI*2);ctx.fill()}
+function segment(s,a,b){style(s);ctx.lineWidth=(width(s,a)+width(s,b))/2;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
+function redraw(){ctx.clearRect(0,0,canvas.width,canvas.height);strokes.forEach(s=>{dot(s,s.points[0]);for(let i=1;i<s.points.length;i++)segment(s,s.points[i-1],s.points[i])});ctx.globalCompositeOperation='source-over'}
+function resize(){
+const r=canvas.getBoundingClientRect();if(!r.width||!r.height)return;
+const dpr=window.devicePixelRatio||1,w=Math.max(1,Math.round(r.width*dpr)),h=Math.max(1,Math.round(r.height*dpr));
+if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+ctx.setTransform(w/r.width,0,0,h/r.height,0,0);box=r;redraw();
 }
-
-function redraw() {
-
-  const r = canvas.getBoundingClientRect();
-
-  ctx.clearRect(0, 0, r.width, r.height);
-
-  ctx.lineCap = 'round';
-
-  ctx.lineJoin = 'round';
-
-  for (const s of strokes) {
-
-    ctx.strokeStyle = s.color;
-
-    ctx.fillStyle = s.color;
-
-    const first = s.points[0];
-
-    ctx.beginPath();
-
-    ctx.arc(first.x, first.y, 1.3, 0, Math.PI * 2);
-
-    ctx.fill();
-
-    for (let i = 1; i < s.points.length; i++) {
-
-      const a = s.points[i - 1];
-
-      const b = s.points[i];
-
-      ctx.lineWidth = 1.2 + b.p * 2;
-
-      ctx.beginPath();
-
-      ctx.moveTo(a.x, a.y);
-
-      ctx.lineTo(b.x, b.y);
-
-      ctx.stroke();
-
-    }
-
-  }
-
+function point(e){const p=typeof e.pressure==='number'?e.pressure:e.force;return{x:e.clientX-box.left,y:e.clientY-box.top,p:p>0?Math.min(p,1):0.5}}
+function start(id,e,type){
+if(active){if(type==='pen'&&active.type==='touch'){strokes.pop();history.pop();active=null;pointerId=null;redraw()}else return false}
+box=canvas.getBoundingClientRect();if(!box.width||!box.height)return false;
+history.push(strokes.slice());pointerId=id;active={color,mode,type,points:[point(e)]};strokes.push(active);dot(active,active.points[0]);updateTools();return true
 }
-
-canvas.addEventListener('pointerdown', e => {
-
-  e.preventDefault();
-
-  if (e.pointerType === 'touch' || active) return;
-
-  pointerId = e.pointerId;
-
-  canvas.setPointerCapture(pointerId);
-
-  active = { color, points: [point(e)] };
-
-  strokes.push(active);
-
-  redraw();
-
-});
-
-canvas.addEventListener('pointermove', e => {
-
-  e.preventDefault();
-
-  if (!active || e.pointerId !== pointerId) return;
-
-  const events = e.getCoalescedEvents?.();
-
-  for (const item of events?.length ? events : [e]) {
-
-    active.points.push(point(item));
-
-  }
-
-  redraw();
-
-});
-
-function stop(e) {
-
-  if (e.pointerId !== pointerId) return;
-
-  active = null;
-
-  pointerId = null;
-
+function move(id,e){if(!active||id!==pointerId)return;const p=point(e),a=active.points[active.points.length-1];if(p.x===a.x&&p.y===a.y)return;active.points.push(p);segment(active,a,p)}
+function stop(id){if(id===pointerId){active=null;pointerId=null}}
+function prevent(e){if(e.cancelable)e.preventDefault()}
+const nonPassive={passive:false};
+if(window.PointerEvent){
+canvas.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button!==0)return;prevent(e);if(start(e.pointerId,e,e.pointerType)){try{canvas.setPointerCapture(e.pointerId)}catch(_){}}},nonPassive);
+canvas.addEventListener('pointermove',e=>{if(!active||e.pointerId!==pointerId)return;prevent(e);let samples=[];if(typeof e.getCoalescedEvents==='function'){try{samples=e.getCoalescedEvents()}catch(_){}}(samples&&samples.length?samples:[e]).forEach(s=>move(e.pointerId,s))},nonPassive);
+canvas.addEventListener('pointerup',e=>{move(e.pointerId,e);stop(e.pointerId)});
+canvas.addEventListener('pointercancel',e=>stop(e.pointerId));
+canvas.addEventListener('lostpointercapture',e=>stop(e.pointerId));
+window.addEventListener('pointerup',e=>stop(e.pointerId));
+window.addEventListener('pointercancel',e=>stop(e.pointerId));
+}else{
+canvas.addEventListener('touchstart',e=>{prevent(e);if(e.changedTouches.length){const t=e.changedTouches[0];start(t.identifier,t,'touch')}},nonPassive);
+canvas.addEventListener('touchmove',e=>{prevent(e);Array.from(e.changedTouches).forEach(t=>move(t.identifier,t))},nonPassive);
+['touchend','touchcancel'].forEach(name=>canvas.addEventListener(name,e=>{prevent(e);Array.from(e.changedTouches).forEach(t=>{if(name==='touchend')move(t.identifier,t);stop(t.identifier)})},nonPassive));
+canvas.addEventListener('mousedown',e=>{if(e.button===0){prevent(e);start('mouse',e,'mouse')}});
+window.addEventListener('mousemove',e=>move('mouse',e));window.addEventListener('mouseup',()=>stop('mouse'));
 }
-
-canvas.addEventListener('pointerup', stop);
-
-canvas.addEventListener('pointercancel', stop);
-
-canvas.addEventListener('lostpointercapture', stop);
+colors.forEach(b=>b.addEventListener('click',()=>{color=b.dataset.color;mode='ink';updateTools()}));
+eraser.addEventListener('click',()=>{mode='erase';updateTools()});
+undo.addEventListener('click',()=>{stop(pointerId);if(history.length)strokes=history.pop();redraw();updateTools()});
+clear.addEventListener('click',()=>{stop(pointerId);if(strokes.length){history.push(strokes.slice());strokes=[]}redraw();updateTools()});
+window.addEventListener('resize',resize);window.addEventListener('blur',()=>stop(pointerId));
+if(window.ResizeObserver)new ResizeObserver(resize).observe(canvas.parentElement);
+resize();updateTools();
+})();
+</script>
+</body>
+</html>
